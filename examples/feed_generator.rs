@@ -77,7 +77,10 @@ use beet_atproto::prelude::*;
 fn main() -> AppExit {
 	App::new()
 		.add_plugins(BeetPlugins)
-		.register_type::<GeneratorLaunch>()
+		// every route beneath the launch reads the generator's flags
+		.install(
+			SubtreeParams::declare_on::<GeneratorLaunch, GeneratorParams>(),
+		)
 		.add_systems(Startup, setup)
 		.run()
 }
@@ -105,7 +108,7 @@ fn setup(mut commands: Commands) -> Result {
 	// refuses a flag nothing declares, a page tolerates whatever a link carries
 	let server_bundle = match server.as_str() {
 		"http" => HttpServer::default().any_bundle(),
-		"cli" => (CliServer::default(), RejectUnknownParams).any_bundle(),
+		"cli" => CliServer::default().any_bundle(),
 		_ => bevybail!("accepted --server values: http, cli"),
 	};
 	// `CallOnReady` is the boot verb: on spawn it calls this entity's action with
@@ -143,18 +146,11 @@ fn setup(mut commands: Commands) -> Result {
 	Ok(())
 }
 
-/// Declares the [`GeneratorParams`] on the server, so the request carrying
-/// the same argv (a `--server=cli` one-shot's) recognises them and `--help`
-/// lists them once, beneath every route.
-#[derive(Default, Component, Reflect)]
-#[reflect(Component, DeclaresParams)]
+/// Marks the server the [`GeneratorParams`] are declared on, so the request
+/// carrying the same argv (a `--server=cli` one-shot's) recognises them and
+/// `--help` lists them once, beneath every route.
+#[derive(Default, Component)]
 struct GeneratorLaunch;
-
-impl DeclaresParams for GeneratorLaunch {
-	fn declared_params() -> ParamsPartial {
-		ParamsPartial::new::<GeneratorParams>()
-	}
-}
 
 /// The flags configuring the generator, read once at launch.
 #[derive(Reflect)]
@@ -176,10 +172,11 @@ struct GeneratorParams {
 #[action]
 #[derive(Default, Clone, Component, Reflect)]
 #[reflect(Component)]
-#[require(ParamsPartial = ParamsPartial::new::<PublishParams>())]
-async fn Publish(cx: ActionContext<Request>) -> Result<Response> {
+async fn Publish(
+	Params(params): Params<PublishParams>,
+	cx: ActionContext<Request>,
+) -> Result<Response> {
 	let caller = cx.caller.clone();
-	let params = cx.take().parse_params::<PublishParams>()?;
 	// the feed identity comes from the generator config
 	let feed_did = caller
 		.with_state::<AncestorQuery<&FeedGenerator>, Result<SmolStr>>(

@@ -28,7 +28,6 @@ test *args:
 
 # Live network tests against the public Bluesky instances.
 test-live:
-	cargo test -p beet_atproto_client --test live -- --ignored
 	cargo test -p beet_atproto_feed --test live -- --ignored
 
 # Wasm builds of the lib crates.

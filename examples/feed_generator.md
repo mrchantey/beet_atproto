@@ -194,7 +194,7 @@ published at://did:plc:your-account-did/app.bsky.feed.generator/whats-alf
 
 Open the Bluesky app and the feed is under Feeds, served by the process on your machine. `PublishFeed` also has `unpublish`, which deletes the record and removes the feed; re-running `publish` updates the display name and description in place.
 
-The neat closing test is to read your published feed back through the *official* path, using the first client program with your new uri in place of `DISCOVER_FEED_URI`. That request goes to the AppView, which resolves your declaration record, calls your laptop for the skeleton, hydrates it, and hands it back. Every arrow in the protocol, exercised once.
+The neat closing test is to read your published feed back through the *official* path, using the first client program with your new uri in place of `AppView::DISCOVER_FEED`. That request goes to the AppView, which resolves your declaration record, calls your laptop for the skeleton, hydrates it, and hands it back. Every arrow in the protocol, exercised once.
 
 ## What you have built
 

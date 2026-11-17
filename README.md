@@ -5,10 +5,10 @@ An [AT Protocol](https://atproto.com) (Bluesky) toolkit for the [beet](https://g
 A feed generator is a service that answers `app.bsky.feed.getFeedSkeleton` with a list of post uris. The user's PDS resolves the feed's `at://` uri to this service via its did document, requests the skeleton, and hydrates the posts for the client. This repository provides both halves of that exchange as ordinary beet components:
 
 - `crates/shared` (`beet_atproto_shared`): the `getFeedSkeleton` shapes the client and the feed share.
-- `crates/client` (`beet_atproto_client`): `AppView`, unauthenticated hydrated reads through the public Bluesky AppView, and `FeedFollow`, polling a feed without repeats.
+- `crates/client` (`beet_atproto_client`): `FeedFollow`, polling a feed without repeats. Hydrating its uris is beet's `AppView`.
 - `crates/feed` (`beet_atproto_feed`): the generator: `Jetstream` firehose ingestion into `PostFilter` + `PostIndex` feeds, the xrpc skeleton routes (`feed_generator`), and the `PublishFeed` declaration record flow.
 
-The protocol's core is beet's own, each piece behind its crate's `atproto` feature: the record primitives (`Did`, `AtUri`, `Tid`, `Cid`, `StrongRef`, `BlobRef`) in `beet_core`, an account's repo as a provider (`Pds`, the converge, `XrpcPds`, handle resolution, `FeedPost`, `RichText`) in `beet_net`, and the custom-domain handle block in `beet_infra`. The root `beet_atproto` crate re-exports the workspace crates behind `client`/`feed` features (both on by default), with `tungstenite`/`ureq`/`native-tls`/`rustls-tls` forwarding transports to the beet stack.
+The protocol's core is beet's own, each piece behind its crate's `atproto` feature: the record primitives (`Did`, `AtUri`, `Tid`, `Cid`, `StrongRef`, `BlobRef`) in `beet_core`, an account's repo as a provider (`Pds`, the converge, `XrpcPds`, handle resolution, `FeedPost`, `RichText`) and the AppView client (`AppView`) in `beet_net`, and the custom-domain handle block in `beet_infra`. The root `beet_atproto` crate re-exports the workspace crates behind `client`/`feed` features (both on by default), with `tungstenite`/`ureq`/`native-tls`/`rustls-tls` forwarding transports to the beet stack.
 
 ```rust,ignore
 use beet::prelude::*;

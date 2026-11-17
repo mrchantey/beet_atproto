@@ -80,11 +80,6 @@ use beet_atproto::prelude::*;
 /// The feed served by `examples/feed_generator.rs` with its default publisher.
 const DEFAULT_FEED: &str =
 	"at://did:plc:pppppppppppppppppppppppp/app.bsky.feed.generator/whats-alf";
-/// Bluesky's own `whats-hot`, stood in for the generator when it is not up.
-/// Published, so the AppView serves it hydrated and the client needs no local
-/// service at all.
-const FALLBACK_FEED: &str =
-	"at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot";
 /// The generator serves on 8337, so the client takes the next port.
 const CLIENT_PORT: u16 = 8338;
 /// How long a page waits out the first hydration (two network hops) before
@@ -96,14 +91,15 @@ const FIRST_LOAD_STEP: Duration = Duration::from_millis(250);
 fn main() -> AppExit {
 	App::new()
 		.add_plugins(BeetPlugins)
-		.init_plugin::<ThreadPlugin>()
-		.init_plugin::<ThreadUiPlugin>()
+		.install_type::<ThreadPlugin>()
+		.install_type::<ThreadUiPlugin>()
 		// the pages bind their status line to this by name
 		.register_type::<FeedStatus>()
-		.register_type::<ClientLaunch>()
+		// every route beneath the launch reads the reader's flags
+		.install(SubtreeParams::declare_on::<ClientLaunch, ClientParams>())
 		// the document layout, resolved by short type path from the `Layout`
 		// middleware below
-		.register_template::<FeedLayout>()
+		.install_type::<FeedLayout>()
 		.add_systems(Startup, setup)
 		.run()
 }
@@ -129,7 +125,9 @@ fn setup(mut commands: Commands) -> Result {
 	};
 	let reader = FeedReader {
 		source,
-		fallback: (!pinned).then(|| FALLBACK_FEED.to_string()),
+		// Bluesky's own `whats-hot` stands in for a generator that is not up:
+		// published, so the AppView serves it hydrated with no local service
+		fallback: (!pinned).then(|| AppView::DISCOVER_FEED.to_string()),
 		appview: launch.appview.map(AppView::new).unwrap_or_default(),
 		limit: launch.limit.unwrap_or(30),
 		poll: Duration::from_secs(launch.poll.unwrap_or(10)),
@@ -161,7 +159,7 @@ fn setup(mut commands: Commands) -> Result {
 		}
 		.any_bundle(),
 		"tui" => TuiServer::default().any_bundle(),
-		"cli" => (CliServer::default(), RejectUnknownParams).any_bundle(),
+		"cli" => CliServer::default().any_bundle(),
 		_ => bevybail!("accepted --server values: http, tui, cli"),
 	};
 	// `CallOnReady` is the boot verb: on spawn it calls this entity's action with
@@ -175,18 +173,11 @@ fn setup(mut commands: Commands) -> Result {
 	Ok(())
 }
 
-/// Declares the [`ClientParams`] on the server, so the request carrying the
-/// same argv (a `--server=cli` render's) recognises them and `--help` lists
-/// them once, beneath every route.
-#[derive(Default, Component, Reflect)]
-#[reflect(Component, DeclaresParams)]
+/// Marks the server the [`ClientParams`] are declared on, so the request
+/// carrying the same argv (a `--server=cli` render's) recognises them and
+/// `--help` lists them once, beneath every route.
+#[derive(Default, Component)]
 struct ClientLaunch;
-
-impl DeclaresParams for ClientLaunch {
-	fn declared_params() -> ParamsPartial {
-		ParamsPartial::new::<ClientParams>()
-	}
-}
 
 /// The flags configuring the [`FeedReader`], read once at launch. Naming any
 /// of the three sources pins it, disabling the `whats-hot` fallback.
@@ -354,7 +345,7 @@ async fn fetch_new_posts(
 	reader: &FeedReader,
 	source: &FeedSource,
 	follow: &mut FeedFollow,
-) -> Result<Vec<AppViewPost>> {
+) -> Result<Vec<PostView>> {
 	match source {
 		FeedSource::Skeleton { host, feed } => {
 			let skeleton = Request::get(format!(
@@ -367,9 +358,14 @@ async fn fetch_new_posts(
 			.await?
 			.json::<FeedSkeleton>()
 			.await?;
-			// only the uris we have not shown are worth hydrating
-			let uris =
-				follow.unseen(skeleton.feed.into_iter().map(|post| post.post));
+			// only the uris we have not shown are worth hydrating, and a
+			// malformed one names no post to hydrate
+			let uris = follow.unseen(
+				skeleton
+					.feed
+					.into_iter()
+					.filter_map(|post| AtUri::parse(&post.post).ok()),
+			);
 			reader.appview.get_posts(&uris).await
 		}
 		FeedSource::AppViewFeed { feed } => {
@@ -397,7 +393,7 @@ async fn fetch_new_posts(
 /// which the status line reads to tell an empty feed from a working one.
 async fn append_posts(
 	entity: &AsyncEntity,
-	posts: Vec<AppViewPost>,
+	posts: Vec<PostView>,
 ) -> Result<usize> {
 	let count = posts.len();
 	let total = entity
@@ -418,14 +414,14 @@ async fn append_posts(
 					PostStatus::Completed,
 				);
 				let metadata = appended.metadata_mut();
-				metadata.insert("uri", post.uri.as_str());
+				metadata.insert("uri", post.uri.to_string());
 				metadata.insert("handle", post.author.handle.as_str());
 				metadata.insert("likes", post.like_count);
 				metadata.insert("reposts", post.repost_count);
 				metadata.insert("created_at", post.record.created_at);
 				window.upsert_post(appended);
 			}
-			window.post_views().count().xok()
+			window.authored_posts().count().xok()
 		})
 		.await??;
 	if count > 0 {
@@ -596,12 +592,13 @@ impl FeedRow {
 	/// The window's posts as rows, newest first (window order is
 	/// chronological).
 	fn newest_first(window: &ThreadWindow) -> Vec<Self> {
-		let mut rows = window.post_views().map(Self::new).collect::<Vec<_>>();
+		let mut rows =
+			window.authored_posts().map(Self::new).collect::<Vec<_>>();
 		rows.reverse();
 		rows
 	}
 
-	fn new(view: PostView) -> Self {
+	fn new(view: AuthoredPost) -> Self {
 		let meta = |key: &str| {
 			view.post
 				.metadata()

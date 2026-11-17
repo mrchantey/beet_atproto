@@ -17,9 +17,11 @@ Then add beet and this repository, with the native HTTP client and TLS backend:
 
 ```toml
 [dependencies]
-beet = { path = "/home/pete/me/beet", default-features = false, features = ["std", "net"] }
+beet = { path = "/home/pete/me/beet", default-features = false, features = ["std", "atproto"] }
 beet_atproto = { path = "/home/pete/me/beet_atproto", features = ["ureq", "native-tls"] }
 ```
+
+beet's `atproto` feature brings `AppView`, the client for Bluesky's index; this repository adds the feed shapes and `FeedFollow`.
 
 ## Read a real feed
 
@@ -32,7 +34,7 @@ use beet_atproto::prelude::*;
 #[beet::main]
 async fn main() {
 	let page = AppView::default()
-		.get_feed(DISCOVER_FEED_URI, 10, None)
+		.get_feed(AppView::DISCOVER_FEED, 10, None)
 		.await
 		.unwrap();
 
@@ -44,7 +46,7 @@ async fn main() {
 }
 ```
 
-`AppView::default()` points at `https://public.api.bsky.app`, the public unauthenticated index. `DISCOVER_FEED_URI` is Bluesky's own Discover feed (its rkey is `whats-hot`), a stable published feed handy for demos. We ask for ten posts and print them oldest first, so the newest ends up nearest your prompt.
+`AppView::default()` points at `https://public.api.bsky.app`, the public unauthenticated index. `AppView::DISCOVER_FEED` is Bluesky's own Discover feed (its rkey is `whats-hot`), a stable published feed handy for demos. We ask for ten posts and print them oldest first, so the newest ends up nearest your prompt.
 
 `cross_log!` rather than `println!` because beet is cross-platform, and `println!` is silent in wasm.
 
@@ -104,7 +106,7 @@ async fn main() {
 	let uris = skeleton
 		.feed
 		.into_iter()
-		.map(|post| SmolStr::from(post.post))
+		.map(|post| AtUri::parse(&post.post).unwrap())
 		.collect::<Vec<_>>();
 	let posts = AppView::default().get_posts(&uris).await.unwrap();
 
@@ -130,7 +132,7 @@ A feed endpoint always hands back the newest page, so polling it means seeing th
 ```rust
 let mut follow = FeedFollow::default();
 // inside your poll loop, before hydrating
-let new_uris = follow.unseen(skeleton.feed.into_iter().map(|post| post.post));
+let new_uris = follow.unseen(uris);
 ```
 
 ## What you have built
