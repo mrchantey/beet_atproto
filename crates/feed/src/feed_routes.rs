@@ -186,7 +186,7 @@ pub async fn GetFeedSkeleton(
 		.entity(feed_entity)
 		.call::<FeedQuery, FeedSkeleton>(FeedQuery { limit, cursor })
 		.await?;
-	Response::ok_json(&skeleton)
+	Response::with_json(&skeleton)
 }
 
 /// `GET /xrpc/app.bsky.feed.describeFeedGenerator`
@@ -213,7 +213,7 @@ pub fn DescribeFeedGenerator(
 				.map(|uri| serde_json::json!({ "uri": uri.to_string() }))
 		})
 		.collect::<Result<Vec<_>>>()?;
-	Response::ok_json(&serde_json::json!({
+	Response::with_json(&serde_json::json!({
 		"did": config.service_did,
 		"feeds": feed_uris,
 	}))
@@ -234,7 +234,7 @@ pub fn WellKnownDid(
 	if !config.service_did.ends_with(config.hostname.as_str()) {
 		return Response::from_status(StatusCode::NOT_FOUND).xok();
 	}
-	Response::ok_json(&serde_json::json!({
+	Response::with_json(&serde_json::json!({
 		"@context": ["https://www.w3.org/ns/did/v1"],
 		"id": config.service_did,
 		"service": [{
@@ -250,7 +250,7 @@ pub fn WellKnownDid(
 #[derive(Debug, Default, Clone, Component, Reflect)]
 #[reflect(Component, Default)]
 pub fn XrpcHealth(_cx: In<ActionContext<RequestParts>>) -> Result<Response> {
-	Response::ok_json(
+	Response::with_json(
 		&serde_json::json!({"version": env!("CARGO_PKG_VERSION")}),
 	)
 }
