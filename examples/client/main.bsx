@@ -1,0 +1,31 @@
+<!--
+The reading half of the atproto pair: where `examples/feed_generator` serves a feed
+skeleton, this consumes one. Its `<FeedReader>` polls a feed generator for post
+uris, hydrates them through the public Bluesky AppView and appends them to the
+`feed` thread, and one page renders that thread to a browser, a terminal ui or
+stdout once, chosen by `--server` alone.
+
+    just cli --entry=examples/client                  # the web page on 8338
+    just cli --entry=examples/client --server=tui     # the live terminal ui
+    just cli --entry=examples/client --server=cli     # the page once, its first poll landed
+
+With no generator up on 8337 the reader falls back to Bluesky's published
+`whats-hot`, so either fills with real posts within seconds. The status
+line names whichever feed won: `via http://localhost:8337` is the generator,
+`via the appview` the fallback.
+
+The page is a `{FixedPage}` route: one live tree every request is served, so
+the view stays bound to the thread the reader appends to and repaints as posts
+stream in, newest first.
+-->
+<CallOnReady {(HttpServer{port:8338}, TuiServer{default_boot:false}, CliServer{default_boot:false})}>
+	<RequireCfg cfg="feature:cli"/>
+	<Router {(RequestLogger, HelpHandler, Layout(Document("templates/FeedLayout.bsx")))}>
+		<Route path="/" {FixedPage}>
+			<h1>Bluesky Feed</h1>
+			<p>{$entity:feed/FeedStatus.text}</p>
+			<ThreadView newest_first=true {ThreadRef($entity:feed)}/>
+		</Route>
+	</Router>
+	<Thread bx:ref="feed" name="bluesky feed" {FeedReader{source:FeedSource::Skeleton{host:"http://localhost:8337", feed:"at://did:plc:pppppppppppppppppppppppp/app.bsky.feed.generator/whats-alf"}, fallback:"at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot"}}/>
+</CallOnReady>

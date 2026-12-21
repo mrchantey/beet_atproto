@@ -49,7 +49,7 @@ Put together, opening a custom feed in the Bluesky app does this:
 3. Your generator answers with a page of post uris and a cursor.
 4. The AppView hydrates those uris into posts with authors and counts, and the app renders them.
 
-Your service never sees post text on the way out, and never stores a post it did not choose to index. It is a filter over the firehose with an HTTP endpoint bolted on, and in beet that is about thirty lines.
+Your service never sees post text on the way out, and never stores a post it did not choose to index. It is a filter over the firehose with an HTTP endpoint bolted on, and in beet that is a scene of six lines.
 
 ## Which tutorial first
 
@@ -57,6 +57,6 @@ Your service never sees post text on the way out, and never stores a post it did
 - [Run a feed generator](./feed_generator.md) ingests the firehose, serves a skeleton, and optionally publishes the feed to a real account.
 - Point a custom domain at your account: not a program but a deploy, so it lives in beet as `examples/infra/custom_handle_domain.bsx`. It publishes the one DNS record that turns a domain you own into your handle, so `alice.bsky.social` becomes `alice.example.com`. Its walkthrough is the header comment of the file itself, manual steps included, and it needs a domain on a Cloudflare zone.
 
-Both use `beet_atproto`, this repository's crates, the beet equivalent of Bluesky's official [feed-generator](https://github.com/bluesky-social/feed-generator) starter kit. It is pre-release and unpublished, so a standalone project points cargo at the local checkouts by path; each tutorial's setup section shows the exact dependencies.
+Both use `beet_atproto`, this repository's crates, the beet equivalent of Bluesky's official [feed-generator](https://github.com/bluesky-social/feed-generator) starter kit. It is pre-release and unpublished, so the tutorials run from a checkout of this repository, writing scenes beside its own and running them through `just cli`.
 
-The `ureq` and `native-tls` features appearing there are beet's native HTTP client and TLS backend. On wasm the browser provides both, and none of the code in these tutorials changes.
+`just cli` builds with beet's native HTTP client and TLS backend. On wasm the browser provides both, and none of the scenes in these tutorials change.

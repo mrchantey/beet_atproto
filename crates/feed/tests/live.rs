@@ -16,11 +16,14 @@ async fn jetstream_receives_live() {
 	app.add_plugins((MinimalPlugins, AsyncPlugin));
 	let events = Store::<Vec<JetstreamEvent>>::default();
 	let observed = events.clone();
-	app.world_mut().spawn(Jetstream::default()).observe_any(
-		move |ev: On<JetstreamRecv>| {
+	let jetstream = app
+		.world_mut()
+		.spawn(Jetstream::default())
+		.observe_any(move |ev: On<JetstreamRecv>| {
 			observed.push(ev.event().0.clone());
-		},
-	);
+		})
+		.id();
+	start(&mut app, jetstream);
 	app_ext::update_until_timeout(
 		&mut app,
 		move |_| !events.is_empty(),
@@ -40,10 +43,11 @@ async fn end_to_end_live() {
 	let root = app
 		.world_mut()
 		.spawn((Router::with_defaults(), children![(
-			feed_generator(FeedGenerator::new(
+			FeedGenerator::new(
 				"feed.example.com",
 				"did:plc:pppppppppppppppppppppppp",
-			)),
+			),
+			FeedGenerator::routes(),
 			children![(
 				FeedDef::new("whats-alf"),
 				ChronologicalFeed,
@@ -52,7 +56,8 @@ async fn end_to_end_live() {
 			)],
 		)]))
 		.id();
-	app.world_mut().spawn(Jetstream::default());
+	let jetstream = app.world_mut().spawn(Jetstream::default()).id();
+	start(&mut app, jetstream);
 	app_ext::update_until_timeout(
 		&mut app,
 		move |world| {
@@ -83,4 +88,19 @@ async fn end_to_end_live() {
 		.all(|post| post.post.starts_with("at://"))
 		.xpect_true();
 	skeleton.cursor.xpect_some();
+}
+
+/// Start `entity`'s run as its server's start would, so its [`Jetstream`]
+/// facet dials.
+fn start(app: &mut App, entity: Entity) {
+	// the facet joins the run through a queued command
+	app.world_mut().flush();
+	app.world_mut()
+		.entity_mut(entity)
+		.call_with(
+			Request::get("/"),
+			OutHandler::<Response>::new(|_, _| Ok(())),
+		)
+		.unwrap();
+	app.world_mut().flush();
 }

@@ -1,0 +1,46 @@
+<!--
+A whats-alf feed generator, the beet equivalent of the official Bluesky
+feed-generator starter kit: `serve` ingests live posts from Jetstream and
+answers the xrpc calls Bluesky makes of a generator, and `publish` writes the
+feed's declaration record to your account so it appears in the app.
+
+    just cli --entry=examples/feed_generator serve                  # serve on 8337
+    just cli --entry=examples/feed_generator serve --filter=bevy    # a whats-bevy feed
+    just cli --entry=examples/feed_generator --help                 # every command and flag
+
+Wait for `jetstream connected`, then probe it:
+
+    curl -s localhost:8337/xrpc/_health
+    curl -s localhost:8337/.well-known/did.json
+    curl -s localhost:8337/xrpc/app.bsky.feed.describeFeedGenerator
+    curl -s 'localhost:8337/xrpc/app.bsky.feed.getFeedSkeleton?feed=at://did:plc:pppppppppppppppppppppppp/app.bsky.feed.generator/whats-alf&limit=5'
+
+`--filter` is the case insensitive substring a post must contain, `--hostname`
+the public host serving the feed (its `did:web` identity) and `--publisher` the
+did of the account the feed belongs to. Each binds a field below through
+`$param:`, its default after the `=`, so `--help` lists it with that default
+and the scene needs no Rust.
+
+`serve` is the server host: its `HttpServer` and `Jetstream` start together, so
+`publish`, a one-shot command, never opens the firehose. Publishing reads the
+account's app password from `BSKY_APP_PASSWORD`, which `<Secrets/>` loads from
+this directory's sealed `secrets.toml` (`just cli secrets/..` manages it):
+
+    just cli --entry=examples/feed_generator --hostname=feed.example.com \
+        --publisher=<your-did> publish --handle=<you>.bsky.social \
+        --display-name="What's Alf" --description="posts about alf"
+-->
+<CliServer always=true {CallOnReady}>
+<Router {(RequestLogger, HelpHandler)}>
+	<RequireCfg cfg="feature:cli"/>
+	<Secrets/>
+	<Route path="secrets"><SecretsRoutes/></Route>
+	<FeedGenerator hostname=$param:hostname="example.com" publisher_did=$param:publisher="did:plc:pppppppppppppppppppppppp">
+		<PostFilter contains=$param:filter="alf" {(FeedDef{rkey:"whats-alf"}, ChronologicalFeed)}/>
+		<Route path="serve" {(HttpServer{port:8337}, Jetstream)}>
+			<Router><FeedRoutes/></Router>
+		</Route>
+		<Publish/>
+	</FeedGenerator>
+</Router>
+</CliServer>

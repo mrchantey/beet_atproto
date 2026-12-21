@@ -6,10 +6,9 @@ use beet::prelude::*;
 ///
 /// Colocate an `Action<FeedQuery, FeedSkeleton>` provider (eg
 /// [`ChronologicalFeed`]) supplying the algorithm, and spawn under a
-/// [`feed_generator`](crate::prelude::feed_generator) entity so the routes
-/// find it.
-#[derive(Debug, Clone, Component, Reflect)]
-#[reflect(Component)]
+/// [`FeedGenerator`] so its routes find it.
+#[derive(Debug, Default, Clone, Component, Reflect)]
+#[reflect(Component, Default)]
 pub struct FeedDef {
 	/// The declaration record key, eg `whats-alf`.
 	pub rkey: SmolStr,

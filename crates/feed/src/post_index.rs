@@ -92,32 +92,63 @@ impl PostIndex {
 }
 
 /// Decides whether a post create lands in this entity's [`PostIndex`], the
-/// reference implementation's indexing filter as a component.
-#[derive(Clone, Component)]
-pub struct PostFilter(
-	Arc<dyn 'static + Send + Sync + Fn(&JetstreamEvent, &FeedPost) -> bool>,
-);
+/// reference implementation's indexing filter as a component. A post passes
+/// when it holds [`Self::contains`] and passes [`Self::predicate`], each
+/// passing every post when unset, so a scene binds the text to a flag,
+/// `<PostFilter contains=$param:filter/>`, and Rust adds any closure.
+#[derive(Debug, Default, Clone, Component, Reflect)]
+#[reflect(Component, Default)]
+#[require(PostIndex)]
+pub struct PostFilter {
+	/// Text a post must contain, case insensitive, ie `alf`.
+	pub contains: Option<SmolStr>,
+	/// A filter written in Rust, see [`PostFilter::new`].
+	#[reflect(ignore)]
+	pub predicate: Option<PostPredicate>,
+}
 
 impl PostFilter {
 	/// A custom filter over the event and its parsed post record.
 	pub fn new(
 		func: impl 'static + Send + Sync + Fn(&JetstreamEvent, &FeedPost) -> bool,
 	) -> Self {
-		Self(Arc::new(func))
+		Self {
+			contains: None,
+			predicate: Some(PostPredicate(Arc::new(func))),
+		}
 	}
 
 	/// Index every post.
-	pub fn all() -> Self { Self::new(|_, _| true) }
+	pub fn all() -> Self { Self::default() }
 
 	/// Case insensitive text containment, the whats-alf filter shape.
-	pub fn text_contains(needle: impl Into<String>) -> Self {
-		let needle = needle.into().to_lowercase();
-		Self::new(move |_, post| post.text.to_lowercase().contains(&needle))
+	pub fn text_contains(needle: impl Into<SmolStr>) -> Self {
+		Self {
+			contains: Some(needle.into()),
+			predicate: None,
+		}
 	}
 
 	/// Apply the filter.
 	pub fn matches(&self, ev: &JetstreamEvent, post: &FeedPost) -> bool {
-		(self.0)(ev, post)
+		self.contains.as_ref().is_none_or(|needle| {
+			post.text.to_lowercase().contains(&needle.to_lowercase())
+		}) && self
+			.predicate
+			.as_ref()
+			.is_none_or(|predicate| (predicate.0)(ev, post))
+	}
+}
+
+/// The closure behind [`PostFilter::predicate`].
+#[derive(Clone)]
+pub struct PostPredicate(
+	Arc<dyn 'static + Send + Sync + Fn(&JetstreamEvent, &FeedPost) -> bool>,
+);
+
+impl core::fmt::Debug for PostPredicate {
+	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+		f.write_str("PostPredicate")
 	}
 }
 
@@ -201,5 +232,8 @@ mod test {
 			.matches(&event, &post)
 			.xpect_false();
 		PostFilter::all().matches(&event, &post).xpect_true();
+		PostFilter::new(|_, post| post.text.len() > 1000)
+			.matches(&event, &post)
+			.xpect_false();
 	}
 }

@@ -15,8 +15,9 @@ ureq = ["beet/ureq"]
 
 [dependencies]
 beet_atproto_shared = { workspace = true }
-# `atproto` brings the `AppView` a follower hydrates its uris through
-beet = { workspace = true, features = ["std", "atproto"] }
+# `atproto` brings the `AppView` a follower hydrates its uris through, `thread`
+# the window a reader appends to
+beet = { workspace = true, features = ["std", "atproto", "thread"] }
 
 [dev-dependencies]
 beet = { workspace = true, features = ["testing"] }

@@ -7,8 +7,17 @@ use beet::prelude::*;
 #[derive(Debug, Clone, Deref, EntityTargetEvent)]
 pub struct JetstreamRecv(pub JetstreamEvent);
 
-/// Subscribes to a Jetstream endpoint (the Bluesky JSON firehose) for the life
-/// of the entity, parsing commit events and indexing posts.
+/// Subscribes to a Jetstream endpoint (the Bluesky JSON firehose) while its
+/// server runs, parsing commit events and indexing posts.
+///
+/// A facet of its server's run, so it rides the server's entity and starts
+/// with it: a start bringing up the http server opens the firehose, and a
+/// one-shot (`--server=cli`, ie `publish`) never does. Its run's shutdown
+/// closes it:
+///
+/// ```html
+/// <CallOnReady {(HttpServer, CliServer, Jetstream)}>..</CallOnReady>
+/// ```
 ///
 /// Dials with backoff and redials on connection loss, resuming from the last
 /// seen [`Self::cursor`] so events are not missed across reconnects. Each
@@ -21,12 +30,8 @@ pub struct JetstreamRecv(pub JetstreamEvent);
 /// The transport is the socket backend beet was built with: web-sys on
 /// wasm, `tungstenite` (plus a tls feature for `wss://`) natively.
 #[derive(Debug, Clone, Component, Reflect)]
-#[reflect(Component)]
-#[component(on_add = hook_ext::entity_hook(|entity| {
-	entity.observe_any(handle_message);
-	entity.observe_any(index_posts);
-	entity.queue_async_local(connection_loop);
-}))]
+#[reflect(Component, Default)]
+#[component(on_add = hook_ext::entity_hook(Jetstream::add_facet))]
 pub struct Jetstream {
 	/// The websocket endpoint, defaults to a public Bluesky instance.
 	pub endpoint: SmolStr,
@@ -57,6 +62,45 @@ impl Jetstream {
 			endpoint: endpoint.into(),
 			..default()
 		}
+	}
+
+	/// Observe the socket's frames, and join the entity's run as the
+	/// `jetstream` facet, selected whenever the start selects the http
+	/// server.
+	fn add_facet(entity: &mut EntityCommands) {
+		entity.observe_any(handle_message);
+		entity.observe_any(index_posts);
+		RunningSet::<Request, Response>::add(
+			entity,
+			"jetstream",
+			|request: &Request| {
+				ServerFilter::selects(request.params(), "http", true)
+			},
+			|entity, _request, shutdown| {
+				Box::pin(Jetstream::run(entity, shutdown))
+			},
+		);
+	}
+
+	/// Follow the firehose until the run's shutdown, then close the live
+	/// connection.
+	async fn run(entity: AsyncEntity, shutdown: OnceValueRx<()>) -> Result {
+		let result = beet::exports::futures_lite::future::or(
+			connection_loop(entity.clone()),
+			async move {
+				shutdown.wait().await;
+				Ok(())
+			},
+		)
+		.await;
+		if entity.is_alive().await {
+			entity
+				.with(|mut entity| {
+					entity.remove::<Socket>();
+				})
+				.await?;
+		}
+		result
 	}
 
 	fn default_backoff() -> Backoff {
@@ -232,9 +276,8 @@ mod test {
 		);
 	}
 
-	/// Inserting `Jetstream` in a test world starts the dial loop; without a
-	/// socket backend `Socket::connect` fails instantly and the loop backoff
-	/// idles until the world drops, which is harmless here.
+	/// `Jetstream` dials only when its server runs, so a bare world parses
+	/// frames with no firehose.
 	#[beet::test]
 	async fn advances_cursor() {
 		let mut world = AsyncPlugin::world();

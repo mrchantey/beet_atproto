@@ -46,40 +46,50 @@ tungstenite = ["beet_atproto_feed?/tungstenite"]
 native-tls = ["beet_atproto_client?/native-tls", "beet_atproto_feed?/native-tls"]
 rustls-tls = ["beet_atproto_client?/rustls-tls", "beet_atproto_feed?/rustls-tls"]
 ureq = ["beet_atproto_client?/ureq", "beet_atproto_feed?/ureq"]
+# This repository's own beet binary: `BeetPlugins` + `BeetAtprotoPlugin` +
+# `LaunchPlugin`, so the example entries resolve the types defined here. Off by
+# default so a library consumer never links the runner; the `[[bin]]` below
+# requires it, which is what makes a flagless `cargo run` fail with cargo's own
+# guidance.
+cli = [
+	"tungstenite",
+	"ureq",
+	"native-tls",
+	# a source entry compiles into its package record before it loads
+	"beet/compile",
+	"beet/scene",
+	"beet/bsx",
+	"beet/serde_plain",
+	"beet/markdown",
+	"beet/style",
+	"beet/template",
+	# the servers the entries run
+	"beet/http_server",
+	"beet/tui_server",
+	"beet/thread",
+	# `<Secrets/>`: the feed's app password
+	"beet/vault",
+]
 
 [dependencies]
 beet_atproto_shared = { workspace = true }
 beet_atproto_client = { workspace = true, optional = true }
 beet_atproto_feed = { workspace = true, optional = true }
+beet = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-# everything the examples need, so `cargo run --example ..` needs no flags
-beet = { workspace = true, features = [
-	"std",
-	"json",
-	"sockets",
-	"router",
-	"http_server",
-	"tui_server",
-	"thread",
-	"tungstenite",
-	"ureq",
-	"native-tls",
-] }
-beet_atproto = { path = ".", features = ["tungstenite", "ureq", "native-tls"] }
+beet = { workspace = true, features = ["testing", "scene", "bsx"] }
 
-# 💡 Examples
+# the example entries, loaded under the binary's plugins
+[[test]]
+name = "scenes"
+path = "tests/scenes.rs"
+harness = false
+required-features = ["cli"]
 
-# The whats-alf feed generator: live Jetstream ingest served as a skeleton on
-# 8337, with `publish` wired as a route.
-[[example]]
-name = "feed_generator"
-path = "examples/feed_generator.rs"
-required-features = ["feed"]
+# 💡 Binary
 
-# The reading half: polls a generator (or a published feed), hydrates through
-# the AppView, and renders one thread on http/tui/cli surfaces.
-[[example]]
-name = "client"
-path = "examples/client.rs"
-required-features = ["client"]
+[[bin]]
+name = "beet-atproto"
+path = "src/main.rs"
+required-features = ["cli"]

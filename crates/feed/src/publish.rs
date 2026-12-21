@@ -149,6 +149,76 @@ impl PublishFeed {
 	}
 }
 
+/// `publish`, publishing the ancestor [`FeedGenerator`]'s declaration record
+/// through [`PublishFeed`], so the feed appears in the Bluesky app.
+///
+/// The app password is read from the env var [`Self::password_var`] names,
+/// which a `<Secrets/>` beside the server loads, so it never rides argv:
+///
+/// ```sh
+/// beet-atproto --server=cli publish --handle=you.bsky.social --display-name="What's Alf"
+/// ```
+#[action(route = "publish")]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component, Default)]
+pub async fn Publish(
+	/// The env var holding the account's app password.
+	#[field(default = "BSKY_APP_PASSWORD")]
+	password_var: SmolStr,
+	Params(params): Params<PublishParams>,
+	cx: ActionContext<Request>,
+) -> Result<Response> {
+	let password = std::env::var(password_var.as_str()).map_err(|_| {
+		bevyhow!(
+			"publish reads the app password from `{password_var}`, which is unset, \
+			ie add it to the secrets `<Secrets/>` loads"
+		)
+	})?;
+	// the feed identity comes from the generator config
+	let feed_did = cx
+		.caller
+		.with_state::<AncestorQuery<&FeedGenerator>, Result<SmolStr>>(
+			|entity, generators| {
+				generators.get(entity).map(FeedGenerator::service_did)
+			},
+		)
+		.await??;
+	let mut publish = PublishFeed::new(
+		feed_did,
+		params.handle,
+		password,
+		params.name.unwrap_or("whats-alf".into()),
+		params.display_name.unwrap_or("What's Alf".into()),
+	);
+	if let Some(description) = params.description {
+		publish = publish.with_description(description);
+	}
+	if let Some(service) = params.service {
+		publish = publish.with_service(service);
+	}
+	let uri = publish.publish().await?;
+	Response::ok_text(format!(
+		"published {uri}\nthe feed now appears in the Bluesky app under Feeds"
+	))
+	.xok()
+}
+
+/// The flags [`Publish`] reads.
+#[derive(Debug, Clone, Reflect)]
+pub struct PublishParams {
+	/// The account to publish under, ie `you.bsky.social`.
+	pub handle: String,
+	/// The record key, the last segment of the feed uri. Defaults to
+	/// `whats-alf`.
+	pub name: Option<String>,
+	/// The feed's name in the app. Defaults to `What's Alf`.
+	pub display_name: Option<String>,
+	/// The feed's description in the app.
+	pub description: Option<String>,
+	/// The PDS service url. Defaults to `https://bsky.social`.
+	pub service: Option<String>,
+}
+
 #[cfg(test)]
 mod test {
 	use crate::prelude::*;

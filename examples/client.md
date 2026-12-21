@@ -1,148 +1,102 @@
 # Read a feed
 
-In this tutorial we will read Bluesky feeds from Rust. By the end you will have printed a live feed to your terminal, then pointed the same client at a feed of your own.
+In this tutorial we will read Bluesky feeds with a beet scene. By the end you will have printed a live feed to your terminal, then pointed the same scene at a feed of your own.
 
 No account, no API key, no signup. Bluesky's AppView answers reads to anyone, and that is the whole first half of this tutorial. If the words *AppView*, *skeleton* or *at:// uri* are new, read the [AT Protocol overview](./README.md) first, it takes ten minutes.
 
-## Set up the project
+## Set up
 
-These crates are pre-release and unpublished, so a standalone project points cargo at the local checkouts by path. Create a new binary crate:
+These crates are pre-release and unpublished, so the scenes run from a checkout of this repository, with beet's checked out beside it:
 
 ```sh
-cargo new hello-feed-client
-cd hello-feed-client
+git clone https://github.com/mrchantey/beet
+git clone https://github.com/mrchantey/beet_atproto
+cd beet_atproto
 ```
 
-Then add beet and this repository, with the native HTTP client and TLS backend:
-
-```toml
-[dependencies]
-beet = { path = "/home/pete/me/beet", default-features = false, features = ["std", "atproto"] }
-beet_atproto = { path = "/home/pete/me/beet_atproto", features = ["ureq", "native-tls"] }
-```
-
-beet's `atproto` feature brings `AppView`, the client for Bluesky's index; this repository adds the feed shapes and `FeedFollow`.
+Every scene here runs through `just cli`, this repository's beet binary. It is the stock beet runner plus the types this repository defines, such as `FeedReader`, which the stock `beet` cannot know. The first run builds it, which takes a while.
 
 ## Read a real feed
 
-Open `src/main.rs` and replace its contents with this:
+Create `examples/hello_feed/main.bsx` with this:
 
-```rust
-use beet::prelude::*;
-use beet_atproto::prelude::*;
-
-#[beet::main]
-async fn main() {
-	let page = AppView::default()
-		.get_feed(AppView::DISCOVER_FEED, 10, None)
-		.await
-		.unwrap();
-
-	for item in page.feed.iter().rev() {
-		let post = &item.post;
-		cross_log!("{} (@{})", post.author.label(), post.author.handle);
-		cross_log!("{}\n", post.record.text);
-	}
-}
+```html
+<CallOnReady {HttpServer{port:8338}}>
+	<Router>
+		<Route path="/" {FixedPage}>
+			<p>{$entity:feed/FeedStatus.text}</p>
+			<ThreadView newest_first=true {ThreadRef($entity:feed)}/>
+		</Route>
+	</Router>
+	<Thread bx:ref="feed" {FeedReader}/>
+</CallOnReady>
 ```
 
-`AppView::default()` points at `https://public.api.bsky.app`, the public unauthenticated index. `AppView::DISCOVER_FEED` is Bluesky's own Discover feed (its rkey is `whats-hot`), a stable published feed handy for demos. We ask for ten posts and print them oldest first, so the newest ends up nearest your prompt.
+Read it from the bottom up:
 
-`cross_log!` rather than `println!` because beet is cross-platform, and `println!` is silent in wasm.
+- `<Thread bx:ref="feed">` is a thread of posts, named `feed` so the page can find it.
+- `FeedReader` polls a feed and appends every new post to the thread's records, the posts loaded so far. With no source named it reads `whats-hot`, Bluesky's own Discover feed, a stable published feed handy for demos.
+- The route `/` is a page: a status line bound to the reader's `FeedStatus`, then a `ThreadView` of the thread, newest post on top.
+- `<CallOnReady {HttpServer{port:8338}}>` is what runs it: on load it renders the page once to your terminal and exits.
 
 ## Run it
 
 ```sh
-cargo run
+just cli --entry=examples/hello_feed
 ```
 
-After the build you will see whatever the network is talking about right now:
+It serves the page on port 8338. Open http://localhost:8338 in a browser, or ask for it as markdown from another terminal:
+
+```sh
+curl -H 'accept: text/markdown' localhost:8338
+```
+
+You will see whatever the network is talking about right now, the status line first, then each post its author and text, newest on top:
 
 ```text
-Miss Katefabe (@misskatefabe.bsky.social)
-EVERYONE STOP WHAT YOU ARE DOING and meet Pepper who weighs 2.3 lbs and is figuring
-out the world for the very first time
+following at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot via the appview · 30 posts
 
-The New York Times (@nytimes.com)
-Jocelyn Benson, who has cultivated a national profile during two terms as Michigan's
-secretary of state, on Tuesday won the Democratic nomination for governor.
+For the Love of Missy
+
+When it's Monday but you're an unemployed freeloader.
+
+biftechnoir
+
+Lance Henriksen was one of three actors to be killed by a Terminator, an Alien, and a Predator.
 ```
 
-Note `author.label()`: an account may have no display name, in which case it falls back to the handle. You will see both kinds of line in any real feed.
+The status line reads `connecting to ..` until the first page lands, a second or two. An account may have no display name, in which case its handle stands in, and a post of only an image has no text. You will see all of these in any real feed.
 
 ## Why that was one call, and yours will be two
 
-`getFeed` did two jobs at once. It asked the feed's generator *which* posts are in the feed, then hydrated those uris into posts with authors and counts. The AppView can only do that for feeds with a published declaration record, though. A generator running on your laptop has none, so for your own feed you do both halves yourself:
+Reading `whats-hot` was one call to the AppView, `getFeed`, which did two jobs at once. It asked the feed's generator *which* posts are in the feed, then hydrated those uris into posts with authors and counts. The AppView can only do that for feeds with a published declaration record, though. A generator running on your laptop has none, so for your own feed the reader does both halves itself:
 
 1. ask your generator for a **skeleton**, a page of at:// uris
 2. ask the AppView what those uris **are**
 
-That is exactly what the AppView was doing on your behalf, and it is a dozen lines. Run through the [feed generator tutorial](./feed_generator.md) in another terminal first, then replace `src/main.rs` with this:
+That is exactly what the AppView was doing on your behalf. Run through the [feed generator tutorial](./feed_generator.md) in another terminal first, then name your generator as the reader's source:
 
-```rust
-use beet::prelude::*;
-use beet_atproto::prelude::*;
-
-const SKELETON_HOST: &str = "http://localhost:8337";
-const FEED: &str = "at://did:plc:pppppppppppppppppppppppp/app.bsky.feed.generator/whats-alf";
-
-#[beet::main]
-async fn main() {
-	// 1. our generator says *which* posts are in the feed
-	let skeleton = Request::get(format!(
-		"{SKELETON_HOST}/xrpc/app.bsky.feed.getFeedSkeleton?feed={FEED}&limit=10"
-	))
-	.send()
-	.await
-	.unwrap()
-	.into_result()
-	.await
-	.unwrap()
-	.json::<FeedSkeleton>()
-	.await
-	.unwrap();
-
-	// 2. the appview says what those posts *are*
-	let uris = skeleton
-		.feed
-		.into_iter()
-		.map(|post| AtUri::parse(&post.post).unwrap())
-		.collect::<Vec<_>>();
-	let posts = AppView::default().get_posts(&uris).await.unwrap();
-
-	for post in posts.iter().rev() {
-		cross_log!("{} (@{})", post.author.label(), post.author.handle);
-		cross_log!("{}\n", post.record.text);
-	}
-}
+```html
+<Thread bx:ref="feed" {FeedReader{source:FeedSource::Skeleton{host:"http://localhost:8337", feed:"at://did:plc:pppppppppppppppppppppppp/app.bsky.feed.generator/whats-alf"}}}/>
 ```
 
-```sh
-cargo run
-```
+Restart it and fetch the page again. Same shape of output, but every post is one your own filter chose, and the status line reads `via http://localhost:8337`. A generator that is not running says so there, `cannot reach ..`, and the reader keeps retrying rather than quietly reading something else. To have it fall back to a published feed instead, name one with `fallback:"at://.."`.
 
-Same shape of output, but every post is one your own filter chose. A generator that is not running fails right there at `send()`, with `ConnectionRefused`. `into_result()` covers the other half: it turns an error *status* from a generator that is running into a Rust error, so an `{"error":"UnsupportedAlgorithm"}` body fails loudly instead of deep inside the json parse.
-
-Two details worth keeping when you build on this. `get_posts` batches for you, at the 25 uris per call the lexicon allows, and it returns posts in the order you asked for them. It also silently drops posts that have since been deleted, so a hydrated page can be shorter than the skeleton that produced it. That is correct behavior, not an error to handle.
+Two details worth knowing. The AppView hydrates at most 25 uris per call, as the lexicon allows, so the reader batches. It also silently drops posts that have since been deleted, so a hydrated page can be shorter than the skeleton that produced it. That is correct behavior, not an error.
 
 ## Polling without repeats
 
-A feed endpoint always hands back the newest page, so polling it means seeing the same posts again and again. `FeedFollow` remembers what you have shown and hands back only what is new, oldest first, ready to append to a transcript:
+A feed endpoint always hands back the newest page, so polling it means seeing the same posts again and again. The reader remembers what it has shown, through `FeedFollow`, and appends only what is new. Every `poll` it asks again, ten seconds by default, `FeedReader{poll:"2s", ..}` for a busier feed.
 
-```rust
-let mut follow = FeedFollow::default();
-// inside your poll loop, before hydrating
-let new_uris = follow.unseen(uris);
-```
+## One page, three surfaces
 
-## What you have built
-
-You have read the live network twice over: once through the AppView's own curation, and once through your own. Both are unauthenticated reads of a public index, which is why neither needed an account.
-
-The client here prints to a terminal, but nothing about it is terminal shaped. The full example beside this file, `client.rs`, feeds the same posts into a `ThreadWindow` and renders them three ways from one router: a server-rendered web page, a live terminal UI that tails new posts, and a one-shot CLI render. Run it with:
+The page you wrote is not terminal shaped. The full example beside this file, `examples/client`, serves the same page from one router to a browser on 8338, a live terminal UI that tails new posts, or stdout once, chosen by `--server` alone:
 
 ```sh
-cargo run --example client -- --server=tui live
+just cli --entry=examples/client --server=tui
+just cli --entry=examples/client --server=cli
 ```
+
+The one-shot waits for the reader's first poll to land before it renders, so it prints posts rather than the `connecting..` status.
 
 Next, [Run a feed generator](./feed_generator.md) builds the other half: the service that decides what belongs in a feed.

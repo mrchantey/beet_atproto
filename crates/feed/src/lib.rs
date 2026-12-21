@@ -8,6 +8,7 @@
 beet::test_main!();
 
 mod feed;
+mod feed_plugin;
 mod feed_routes;
 mod jetstream;
 mod jetstream_event;
@@ -17,6 +18,7 @@ mod publish;
 /// Exports the most commonly used items.
 pub mod prelude {
 	pub use crate::feed::*;
+	pub use crate::feed_plugin::*;
 	pub use crate::feed_routes::*;
 	pub use crate::jetstream::*;
 	pub use crate::jetstream_event::*;

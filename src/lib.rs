@@ -6,8 +6,11 @@ pub use beet_atproto_client as client;
 pub use beet_atproto_feed as feed;
 pub use beet_atproto_shared as shared;
 
+mod beet_atproto_plugin;
+
 /// Exports the most commonly used items.
 pub mod prelude {
+	pub use crate::beet_atproto_plugin::*;
 	#[cfg(feature = "client")]
 	pub use crate::client::prelude::*;
 	#[cfg(feature = "feed")]

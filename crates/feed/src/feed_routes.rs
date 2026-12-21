@@ -5,15 +5,22 @@ use beet::prelude::*;
 /// document points at, the service did, and the did of the account that
 /// publishes the feed declaration records.
 ///
-/// Lives on the [`feed_generator`] entity; route handlers resolve it through
-/// [`AncestorQuery`], so feeds and routes nest anywhere beneath it.
-#[derive(Debug, Clone, Component, Reflect)]
-#[reflect(Component)]
+/// Route handlers resolve it through [`AncestorQuery`], so its [`FeedRoutes`]
+/// and feeds nest anywhere beneath it:
+///
+/// ```html
+/// <FeedGenerator hostname="feed.example.com" publisher_did="did:plc:pppppppppppppppppppppppp">
+/// 	<FeedRoutes/>
+/// 	<FeedDef rkey="whats-alf" {(ChronologicalFeed, PostFilter{contains:"alf"})}/>
+/// </FeedGenerator>
+/// ```
+#[derive(Debug, Default, Clone, Component, Reflect)]
+#[reflect(Component, Default)]
 pub struct FeedGenerator {
 	/// The public hostname, eg `feed.example.com`.
 	pub hostname: SmolStr,
-	/// The service did, defaulting to `did:web:{hostname}`.
-	pub service_did: SmolStr,
+	/// The service did, `did:web:{hostname}` when unset.
+	pub service_did: Option<SmolStr>,
 	/// The did of the account publishing the feed records, eg `did:plc:z72i7hdynmk6r22z27h6tvur`.
 	pub publisher_did: SmolStr,
 }
@@ -25,16 +32,22 @@ impl FeedGenerator {
 		hostname: impl Into<SmolStr>,
 		publisher_did: impl Into<SmolStr>,
 	) -> Self {
-		let hostname = hostname.into();
 		Self {
-			service_did: format!("did:web:{hostname}").into(),
-			hostname,
+			hostname: hostname.into(),
+			service_did: None,
 			publisher_did: publisher_did.into(),
 		}
 	}
 
 	/// The collection a feed's declaration record lives in.
-	pub const COLLECTION: Nsid = Nsid::new_static("app.bsky.feed.generator");
+	pub const COLLECTION: Nsid = nsid!("app.bsky.feed.generator");
+
+	/// The service did, defaulting to `did:web:{hostname}`.
+	pub fn service_did(&self) -> SmolStr {
+		self.service_did
+			.clone()
+			.unwrap_or_else(|| format!("did:web:{}", self.hostname).into())
+	}
 
 	/// The address of the feed declared at `rkey`, ie
 	/// `at://{publisher}/app.bsky.feed.generator/{rkey}`.
@@ -49,40 +62,42 @@ impl FeedGenerator {
 
 	/// Override the service did, eg for a did:plc service.
 	pub fn with_service_did(mut self, service_did: impl Into<SmolStr>) -> Self {
-		self.service_did = service_did.into();
+		self.service_did = Some(service_did.into());
 		self
+	}
+
+	/// The xrpc routes a feed generator serves, attached as
+	/// [`OnSpawn::insert_child`] effects so a `children!` feed set beside them
+	/// is not clobbered:
+	///
+	/// ```rust
+	/// # use beet::prelude::*;
+	/// # use beet_atproto_feed::prelude::*;
+	/// let mut world = (AsyncPlugin, RouterPlugin).into_world();
+	/// world.spawn((Router::with_defaults(), children![(
+	/// 	FeedGenerator::new("feed.example.com", "did:plc:pppppppppppppppppppppppp"),
+	/// 	FeedGenerator::routes(),
+	/// 	children![(
+	/// 		FeedDef::new("whats-alf"),
+	/// 		ChronologicalFeed,
+	/// 		PostFilter::text_contains("alf"),
+	/// 	)],
+	/// )]));
+	/// ```
+	pub fn routes() -> impl Bundle {
+		(
+			OnSpawn::insert_child(GetFeedSkeleton),
+			OnSpawn::insert_child(DescribeFeedGenerator),
+			OnSpawn::insert_child(WellKnownDid),
+			OnSpawn::insert_child(XrpcHealth),
+		)
 	}
 }
 
-/// The feed generator service bundle: config plus the xrpc routes, placed
-/// under a [`Router`](beet::router::prelude::Router). Feed entities ride beside
-/// it as ordinary children:
-///
-/// ```rust
-/// # use beet::prelude::*;
-/// # use beet_atproto_feed::prelude::*;
-/// let mut world = (AsyncPlugin, RouterPlugin).into_world();
-/// world.spawn((Router::with_defaults(), children![(
-/// 	feed_generator(FeedGenerator::new("feed.example.com", "did:plc:pppppppppppppppppppppppp")),
-/// 	children![(
-/// 		FeedDef::new("whats-alf"),
-/// 		ChronologicalFeed,
-/// 		PostFilter::text_contains("alf"),
-/// 	)],
-/// )]));
-/// ```
-///
-/// Routes attach as [`OnSpawn::insert_child`] effects so the `children!` feed
-/// set is not clobbered.
-pub fn feed_generator(config: FeedGenerator) -> impl Bundle {
-	(
-		config,
-		OnSpawn::insert_child(GetFeedSkeleton),
-		OnSpawn::insert_child(DescribeFeedGenerator),
-		OnSpawn::insert_child(WellKnownDid),
-		OnSpawn::insert_child(XrpcHealth),
-	)
-}
+/// `<FeedRoutes/>`, the [`FeedGenerator::routes`] of the generator it is
+/// placed under.
+#[template]
+pub fn FeedRoutes() -> impl Bundle { FeedGenerator::routes() }
 
 /// An xrpc error response: `{"error": ..., "message": ...}` with the given
 /// status, the wire shape `@atproto/xrpc-server` emits.
@@ -214,7 +229,7 @@ pub fn DescribeFeedGenerator(
 		})
 		.collect::<Result<Vec<_>>>()?;
 	Response::with_json(&serde_json::json!({
-		"did": config.service_did,
+		"did": config.service_did(),
 		"feeds": feed_uris,
 	}))
 }
@@ -231,12 +246,13 @@ pub fn WellKnownDid(
 	generators: AncestorQuery<&FeedGenerator>,
 ) -> Result<Response> {
 	let config = generators.get(cx.id())?;
-	if !config.service_did.ends_with(config.hostname.as_str()) {
+	let service_did = config.service_did();
+	if !service_did.ends_with(config.hostname.as_str()) {
 		return Response::from_status(StatusCode::NOT_FOUND).xok();
 	}
 	Response::with_json(&serde_json::json!({
 		"@context": ["https://www.w3.org/ns/did/v1"],
-		"id": config.service_did,
+		"id": service_did,
 		"service": [{
 			"id": "#bsky_fg",
 			"type": "BskyFeedGenerator",
@@ -265,10 +281,11 @@ mod test {
 
 	fn test_tree() -> impl Bundle {
 		(Router::with_defaults(), children![(
-			feed_generator(FeedGenerator::new(
+			FeedGenerator::new(
 				"feed.example.com",
 				"did:plc:pppppppppppppppppppppppp",
-			)),
+			),
+			FeedGenerator::routes(),
 			children![(
 				FeedDef::new("whats-alf"),
 				ChronologicalFeed,
@@ -440,12 +457,13 @@ mod test {
 	async fn hides_did_document_on_foreign_service_did() {
 		let mut world = (AsyncPlugin, RouterPlugin).into_world();
 		let root = world
-			.spawn((Router::with_defaults(), children![feed_generator(
+			.spawn((Router::with_defaults(), children![(
 				FeedGenerator::new(
 					"feed.example.com",
 					"did:plc:pppppppppppppppppppppppp"
 				)
 				.with_service_did("did:web:other.com"),
+				FeedGenerator::routes(),
 			)]))
 			.flush();
 		world

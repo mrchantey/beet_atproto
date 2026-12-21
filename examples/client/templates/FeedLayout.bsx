@@ -1,0 +1,11 @@
+<!--
+The document layout `examples/client`'s router wears: the layout middleware
+transcludes the feed page into the `<slot/>` inside `<main>`. The `<head>` is
+non-visual, so the same layout renders in a browser and a terminal.
+-->
+<html>
+	<head><title>Bluesky Feed</title></head>
+	<body>
+		<main><slot/></main>
+	</body>
+</html>
