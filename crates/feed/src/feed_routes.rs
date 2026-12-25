@@ -86,10 +86,19 @@ impl FeedGenerator {
 	/// ```
 	pub fn routes() -> impl Bundle {
 		(
-			OnSpawn::insert_child(GetFeedSkeleton),
-			OnSpawn::insert_child(DescribeFeedGenerator),
-			OnSpawn::insert_child(WellKnownDid),
-			OnSpawn::insert_child(XrpcHealth),
+			OnSpawn::insert_child(route::new(
+				"xrpc/app.bsky.feed.getFeedSkeleton",
+				GetFeedSkeleton,
+			)),
+			OnSpawn::insert_child(route::new(
+				"xrpc/app.bsky.feed.describeFeedGenerator",
+				DescribeFeedGenerator,
+			)),
+			OnSpawn::insert_child(route::new(
+				".well-known/did.json",
+				WellKnownDid,
+			)),
+			OnSpawn::insert_child(route::new("xrpc/_health", XrpcHealth)),
 		)
 	}
 }
@@ -120,7 +129,7 @@ pub fn xrpc_error(
 /// matching [`FeedDef`] entity beneath it, and calls its
 /// `Action<FeedQuery, FeedSkeleton>`. Caller auth is not checked, matching the
 /// reference implementation's behavior for feeds that are not user specific.
-#[action(route = "xrpc/app.bsky.feed.getFeedSkeleton")]
+#[action(exchange)]
 #[derive(Debug, Default, Clone, Component, Reflect)]
 #[reflect(Component, Default)]
 pub async fn GetFeedSkeleton(
@@ -207,7 +216,7 @@ pub async fn GetFeedSkeleton(
 /// `GET /xrpc/app.bsky.feed.describeFeedGenerator`
 ///
 /// Lists every [`FeedDef`] under this generator as its declaration uri.
-#[action(route = "xrpc/app.bsky.feed.describeFeedGenerator")]
+#[action(exchange)]
 #[derive(Debug, Default, Clone, Component, Reflect)]
 #[reflect(Component, Default)]
 pub fn DescribeFeedGenerator(
@@ -238,7 +247,7 @@ pub fn DescribeFeedGenerator(
 ///
 /// The did:web document pointing the network at this service, or 404 when the
 /// service did does not end with the configured hostname (reference parity).
-#[action(route = ".well-known/did.json")]
+#[action(exchange)]
 #[derive(Debug, Default, Clone, Component, Reflect)]
 #[reflect(Component, Default)]
 pub fn WellKnownDid(
@@ -262,7 +271,7 @@ pub fn WellKnownDid(
 }
 
 /// `GET /xrpc/_health`, the conventional feed generator liveness probe.
-#[action(route = "xrpc/_health")]
+#[action(exchange)]
 #[derive(Debug, Default, Clone, Component, Reflect)]
 #[reflect(Component, Default)]
 pub fn XrpcHealth(_cx: In<ActionContext<RequestParts>>) -> Result<Response> {

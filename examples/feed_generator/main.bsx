@@ -40,7 +40,7 @@ this directory's sealed `secrets.toml` (`just cli secrets/..` manages it):
 		<Route path="serve" {(HttpServer{port:8337}, Jetstream)}>
 			<Router><FeedRoutes/></Router>
 		</Route>
-		<Publish/>
+		<Route path="publish" {Publish}/>
 	</FeedGenerator>
 </Router>
 </CliServer>

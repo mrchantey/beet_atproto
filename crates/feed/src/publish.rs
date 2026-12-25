@@ -158,7 +158,7 @@ impl PublishFeed {
 /// ```sh
 /// beet-atproto --server=cli publish --handle=you.bsky.social --display-name="What's Alf"
 /// ```
-#[action(route = "publish")]
+#[action]
 #[derive(Debug, Clone, Component, Reflect)]
 #[reflect(Component, Default)]
 pub async fn Publish(
